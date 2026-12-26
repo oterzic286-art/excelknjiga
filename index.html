@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Knjiga Šanka - Unos Računa</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 500px; margin: 0 auto; padding: 20px; background: #f4f6f8; }
+    .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+    h2 { margin-top: 0; text-align: center; }
+    .btn { display: block; width: 100%; padding: 14px; font-size: 16px; font-weight: bold; border: none; border-radius: 8px; cursor: pointer; margin-top: 12px; text-align: center; box-sizing: border-box; }
+    .btn-primary { background: #2563eb; color: white; }
+    .btn-success { background: #16a34a; color: white; }
+    input[type="file"] { display: none; }
+    table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+    th, td { border-bottom: 1px solid #ddd; padding: 8px 4px; text-align: left; }
+    input[type="text"], input[type="number"] { width: 95%; padding: 6px; border: 1px solid #ccc; border-radius: 4px; }
+    #status { margin-top: 12px; font-weight: 500; text-align: center; white-space: pre-line; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Knjiga Šanka</h2>
+    <label class="btn btn-primary" for="cameraInput">📷 Slikaj račun</label>
+    <input type="file" id="cameraInput" accept="image/*" capture="environment">
+
+    <div id="status"></div>
+
+    <div id="preview" style="display:none;">
+      <table>
+        <thead>
+          <tr><th>Artikal</th><th style="width:80px;">Količina</th></tr>
+        </thead>
+        <tbody id="itemsBody"></tbody>
+      </table>
+      <button class="btn btn-success" id="saveBtn">✅ Potvrdi i upiši u Excel</button>
+    </div>
+  </div>
+
+  <script>
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwXtA6cgndJG3fFizwMQn9yPCd-aAh_Eh72qPa12MKlf0DqUE-UIxjaFg1R7zH8tSfh/exec";
+    let currentItems = [];
+
+    document.getElementById("cameraInput").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const status = document.getElementById("status");
+      status.textContent = "Čitam račun... sačekaj par sekundi...";
+      document.getElementById("preview").style.display = "none";
+
+      const reader = new FileReader();
+      reader.onload = async () => {
+        const base64 = reader.result.split(",")[1];
+        try {
+          const res = await fetch(SCRIPT_URL, {
+            method: "POST",
+            body: JSON.stringify({ action: "parse", imageBase64: base64, mimeType: file.type })
+          });
+          const data = await res.json();
+          if (data.status === "ok") {
+            currentItems = data.items;
+            renderItems();
+            status.textContent = "Proveri stavke pa klikni Potvrdi:";
+          } else {
+            status.textContent = "Greška: " + data.message;
+          }
+        } catch (err) {
+          status.textContent = "Greška u komunikaciji: " + err;
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+
+    function renderItems() {
+      const tbody = document.getElementById("itemsBody");
+      tbody.innerHTML = "";
+      currentItems.forEach((item, idx) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td><input type="text" value="${item.naziv}" onchange="currentItems[${idx}].naziv = this.value"></td>
+          <td><input type="number" value="${item.kolicina}" onchange="currentItems[${idx}].kolicina = Number(this.value)"></td>
+        `;
+        tbody.appendChild(tr);
+      });
+      document.getElementById("preview").style.display = "block";
+    }
+
+    document.getElementById("saveBtn").addEventListener("click", async () => {
+      const status = document.getElementById("status");
+      status.textContent = "Upisujem u tabelu...";
+      try {
+        const res = await fetch(SCRIPT_URL, {
+          method: "POST",
+          body: JSON.stringify({ action: "save", items: currentItems })
+        });
+        const data = await res.json();
+        if (data.status === "ok") {
+          status.textContent = "Gotovo!\n" + data.updated.join("\n");
+          document.getElementById("preview").style.display = "none";
+        } else {
+          status.textContent = "Greška: " + data.message;
+        }
+      } catch (err) {
+        status.textContent = "Greška pri upisu: " + err;
+      }
+    });
+  </script>
+</body>
+</html>
